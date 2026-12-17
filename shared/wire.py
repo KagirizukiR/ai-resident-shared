@@ -269,6 +269,28 @@ EDGE_ESCALATION_REASON_CODES = {
 }
 EDGE_ESCALATION_RESOLVED_REASON = "recovered"
 
+# dead letter整理監査の要約報告ack（第275波）。監査行はEdge DB内で
+# hash連鎖化し（前行hash＋行内容hash）、整理操作・verifyのたびに
+# 要約だけをack outbox経由でCoreへ返す。request_idは
+# "dead-letter-audit:<直近hash>:<監査件数>:<verify結果>:<報告時刻>"
+# とし、同じ要約でも再報告は新しい観測としてCoreへ届ける
+# （決定的IDで重複排除すると、監査末尾を切り捨てた後の再報告が
+# 過去の同一要約と衝突して届かず、後退検知が成立しない）。metadataには audit_count / chained_count / legacy_count /
+# head_hash / verify_code / event_at だけを運ぶ（監査本文・運用者名・
+# 対象キー・滞留本文は含めない）。記録するか否かは判断報告・事象
+# 報告と同じCore側単一設定（core.shadow_probe.enabled、既定false、
+# 対象tenantのみ）が決め、無効時はCoreが受け付けて捨て台帳を
+# 作らない。Edge側に第二の切替は置かない。Core台帳へ残った直近
+# hash・件数が外部アンカーとなり、Edge側で監査末尾を切り捨てても
+# 件数後退・同一件数でのhash不一致として検知できる。
+DEAD_LETTER_AUDIT_ACK_STATUS = "dead_letter_audit"
+DEAD_LETTER_AUDIT_REQUEST_PREFIX = "dead-letter-audit:"
+
+# 監査verify結果の語彙（列挙で強制する正本）。ok=連鎖・旧行アンカー
+# とも一致、tamper_detected=改竄・欠落・順序入替・アンカー不一致の
+# いずれかを検知。未知値はCore記録時点で拒否する。
+DEAD_LETTER_AUDIT_VERIFY_CODES = ("ok", "tamper_detected")
+
 
 def probe_id_for_candidate(candidate_id: int) -> str:
     """確認質問候補のprobe_id。投入（提示要求）と照合（確定）で共通。"""
