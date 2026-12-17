@@ -102,13 +102,19 @@ def restore_db(backup_path: str, db_path: str) -> str:
     """
     if db_path == ":memory:":
         raise ValueError("cannot restore into an in-memory database")
-    check = sqlite3.connect(f"file:{backup_path}?mode=ro", uri=True)
     try:
-        result = check.execute("PRAGMA integrity_check").fetchone()
-        if not result or result[0] != "ok":
-            raise ValueError(f"backup integrity check failed: {result}")
-    finally:
-        check.close()
+        check = sqlite3.connect(f"file:{backup_path}?mode=ro", uri=True)
+        try:
+            result = check.execute("PRAGMA integrity_check").fetchone()
+        finally:
+            check.close()
+    except sqlite3.DatabaseError as exc:
+        # 壊れた/DBでないバックアップも整合性不良と同じ型付き
+        # エラー（ValueError）で拒否し、sqlite3例外を素伝播させない。
+        raise ValueError(
+            f"backup integrity check failed: {exc}") from exc
+    if not result or result[0] != "ok":
+        raise ValueError(f"backup integrity check failed: {result}")
     target = Path(db_path).expanduser()
     target.parent.mkdir(parents=True, exist_ok=True)
     # 同一ディレクトリの一時ファイルへ置いてから原子的に差し替える。
