@@ -283,8 +283,12 @@ EDGE_ESCALATION_REASON_CODES = {
     # トークン差し替え後の再起動だけ（自動再試行しない）。
     "rest_polling_auth_failed": ("unauthorized", "forbidden"),
     # 直近のpolling周期で検知遅れが上限（現行600秒）を超えた分が
-    # あった。上限超の周期が無くなれば解消する。
-    "rest_polling_degraded": ("detection_delay_over_limit",),
+    # あった（detection_delay_over_limit）、または5xx・通信失敗
+    # による取得失敗が上限以上続いている（fetch_unavailable、
+    # 第286波。失敗中は遅れ自体を測れないため継続時間で捕捉）。
+    # 上限超も取得失敗も無い周期で解消する。
+    "rest_polling_degraded": (
+        "detection_delay_over_limit", "fetch_unavailable"),
 }
 EDGE_ESCALATION_RESOLVED_REASON = "recovered"
 
