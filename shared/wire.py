@@ -224,6 +224,52 @@ SHADOW_REASON_CODES = (
 )
 
 
+# Edge側事象のescalation報告ack（第273波）。Core側では観測できない
+# Edge検知事象（Gateway切断・候補抽出停止・Edge heartbeat送信劣化・
+# 権限不足・Core到達不可・dead letter滞留・固定事実予算超過）を、
+# 状態遷移（active/resolved）のたびにack outbox経由でCoreへ返す。
+# request_idは "edge-escalation:<事象ID>" で配送ack・判断報告と衝突
+# させず、metadataには kind / state / reason_code / event_at だけを
+# 運ぶ（本文・宛先・個人情報・件数・チャンネルIDは含めない）。
+# 記録するか否かは判断報告と同じCore側単一設定
+# （core.shadow_probe.enabled、既定false、対象tenantのみ）が決め、
+# 無効時はCoreが受け付けて捨て台帳を作らない。Edge側に第二の切替は
+# 置かない。kill switch・Core受信heartbeat劣化・上限はCore側で
+# 既に観測できるためここへは含めない（二重追跡を作らない）。
+EDGE_ESCALATION_ACK_STATUS = "edge_escalation"
+
+# Edge側事象kindの語彙（列挙で強制する正本）。未知kindはCore記録
+# 時点で拒否し、escalation台帳へ推定で振り分けない。
+EDGE_ESCALATION_KINDS = (
+    "gateway_disconnected",
+    "candidate_extraction_stopped",
+    "edge_heartbeat_degraded",
+    "permission_missing",
+    "core_unavailable",
+    "dead_letter_backlog",
+    "pinned_budget_exceeded",
+)
+
+# 状態遷移の語彙。active=発生・継続開始、resolved=復帰・解消。
+EDGE_ESCALATION_STATES = ("active", "resolved")
+
+# kindごとの理由コード語彙（列挙で強制する正本）。active報告は
+# kindに対応する理由だけを許し、resolved報告は "recovered" だけを
+# 許す。自由文・例外型名・件数は受け付けない。
+EDGE_ESCALATION_REASON_CODES = {
+    "gateway_disconnected": (
+        "gateway_disconnected", "gateway_heartbeat_stale"),
+    "candidate_extraction_stopped": (
+        "pipeline_worker_stopped", "candidate_extraction_failed"),
+    "edge_heartbeat_degraded": ("heartbeat_send_failed",),
+    "permission_missing": ("permission_missing",),
+    "core_unavailable": ("core_unavailable",),
+    "dead_letter_backlog": ("dead_letter_backlog",),
+    "pinned_budget_exceeded": ("pinned_facts_budget_exceeded",),
+}
+EDGE_ESCALATION_RESOLVED_REASON = "recovered"
+
+
 def probe_id_for_candidate(candidate_id: int) -> str:
     """確認質問候補のprobe_id。投入（提示要求）と照合（確定）で共通。"""
     return f"pinned-confirm-{int(candidate_id)}"
@@ -300,6 +346,9 @@ __all__ = [
     "PROBE_MATCHED_ACK_STATUS", "probe_id_for_candidate",
     "SHADOW_DECISION_ACK_STATUS", "SHADOW_DECISION_KINDS",
     "SHADOW_REASON_CODES",
+    "EDGE_ESCALATION_ACK_STATUS", "EDGE_ESCALATION_KINDS",
+    "EDGE_ESCALATION_STATES", "EDGE_ESCALATION_REASON_CODES",
+    "EDGE_ESCALATION_RESOLVED_REASON",
     "confirmation_prompt", "is_confirmation_prompt",
     "Signals", "WireInstruction",
 ]
