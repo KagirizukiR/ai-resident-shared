@@ -5,6 +5,8 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -27,3 +29,26 @@ jobs:
           ! grep -RInE --exclude-dir=.git --exclude-dir=__pycache__ \
             '(freewill|model_router|persona_params|generation_contract|llm_adapter|CoreGateway|AuthModule|QuotaModule)' \
             shared eval
+      # 報告はgithub.token（秘密設定不要）でci-statusブランチへforce pushする。
+      # 認証なしの外部からはls-remoteでこのブランチだけがrun証拠になる。
+      # continue-on-error: 報告push失敗（token権限上限等）で検査自体の成否を
+      # 塗り替えない。失敗はstep outcomeとwarning注釈で可視のまま残る。
+      - name: Report CI status to ci-status branch
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          set -eu
+          rm -rf /tmp/ci-status && mkdir /tmp/ci-status && cd /tmp/ci-status
+          git init -b ci-status -q
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          printf 'status=%s\nsha=%s\nrun_id=%s\n' "$JOB_STATUS" "$GITHUB_SHA" "$GITHUB_RUN_ID" > ci-status.txt
+          git add ci-status.txt
+          git commit -q -m "ci status: $JOB_STATUS $GITHUB_SHA"
+          if ! git push -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" ci-status; then
+            echo "::warning::ci-statusブランチへの報告pushに失敗した（検査結果 job.status=$JOB_STATUS、sha=$GITHUB_SHA）。tokenのcontents権限上限等を確認すること"
+            exit 1
+          fi
