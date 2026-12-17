@@ -226,7 +226,9 @@ SHADOW_REASON_CODES = (
 
 # Edge側事象のescalation報告ack（第273波）。Core側では観測できない
 # Edge検知事象（Gateway切断・候補抽出停止・Edge heartbeat送信劣化・
-# 権限不足・Core到達不可・dead letter滞留・固定事実予算超過）を、
+# 権限不足・Core到達不可・dead letter滞留・固定事実予算超過、および
+# 第285波で追加したREST polling異常: rate limit停止・認証失敗停止・
+# 検知遅れ上限超過）を、
 # 状態遷移（active/resolved）のたびにack outbox経由でCoreへ返す。
 # request_idは "edge-escalation:<事象ID>" で配送ack・判断報告と衝突
 # させず、metadataには kind / state / reason_code / event_at だけを
@@ -248,6 +250,15 @@ EDGE_ESCALATION_KINDS = (
     "core_unavailable",
     "dead_letter_backlog",
     "pinned_budget_exceeded",
+    # REST polling異常（第285波、判断10未承認の暫定実装に付随）。
+    # polling有効時だけ報告される。権限不足（403/404）は既存の
+    # permission_missing を再利用し、新kindで二重追跡しない。
+    # gateway_disconnected とも別事象として数える（polling有効時は
+    # テキスト取り込みがpolling側へ切替わり、Gateway切断とpolling
+    # 停止は影響範囲が違うため）。
+    "rest_polling_rate_limited",
+    "rest_polling_auth_failed",
+    "rest_polling_degraded",
 )
 
 # 状態遷移の語彙。active=発生・継続開始、resolved=復帰・解消。
@@ -266,6 +277,14 @@ EDGE_ESCALATION_REASON_CODES = {
     "core_unavailable": ("core_unavailable",),
     "dead_letter_backlog": ("dead_letter_backlog",),
     "pinned_budget_exceeded": ("pinned_facts_budget_exceeded",),
+    # 429で即全停止し retry_after 経過後の周期で再開する（第285波）。
+    "rest_polling_rate_limited": ("rate_limited",),
+    # 401（unauthorized）/ @me 403（forbidden）で全停止し、再開は
+    # トークン差し替え後の再起動だけ（自動再試行しない）。
+    "rest_polling_auth_failed": ("unauthorized", "forbidden"),
+    # 直近のpolling周期で検知遅れが上限（現行600秒）を超えた分が
+    # あった。上限超の周期が無くなれば解消する。
+    "rest_polling_degraded": ("detection_delay_over_limit",),
 }
 EDGE_ESCALATION_RESOLVED_REASON = "recovered"
 
