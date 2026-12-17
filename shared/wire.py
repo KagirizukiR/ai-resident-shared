@@ -162,6 +162,22 @@ def is_confirmation_prompt(text: str) -> bool:
     return False
 
 
+# 確認質問probeの照合報告ack。Edgeで本人の定型回答が候補を確定した
+# 直後、ack outbox経由でCoreへ返す。request_idは候補単位のprobe_id
+# （probe_id_for_candidate）であり、提示の署名request_id
+# （pinned-confirm-<candidate_id>-<提示回数>-<失敗回数>）とは衝突
+# しない。運ぶのは候補番号と時刻だけであり、本文・宛先・回答者は
+# 含めない。記録するか否かはCore側の設定（影武者期間だけ有効）が
+# 決め、無効時はCoreが受け付けて捨てる（Edge側に第二の切替を置き
+# 投入側と食い違わせない）。
+PROBE_MATCHED_ACK_STATUS = "probe_matched"
+
+
+def probe_id_for_candidate(candidate_id: int) -> str:
+    """確認質問候補のprobe_id。投入（提示要求）と照合（確定）で共通。"""
+    return f"pinned-confirm-{int(candidate_id)}"
+
+
 class OutputValidationError(GatewayError):
     pass
 
@@ -225,6 +241,7 @@ __all__ = [
     "MAX_CONFIRMATION_QUOTE_CHARS", "PINNED_FACT_CATEGORIES",
     "PinnedFactsBudgetExceededError", "PinnedRegistrationBudgetExceededError",
     "OutputValidationError", "QuotaExceededError",
+    "PROBE_MATCHED_ACK_STATUS", "probe_id_for_candidate",
     "confirmation_prompt", "is_confirmation_prompt",
     "Signals", "WireInstruction",
 ]
