@@ -172,6 +172,57 @@ def is_confirmation_prompt(text: str) -> bool:
 # 投入側と食い違わせない）。
 PROBE_MATCHED_ACK_STATUS = "probe_matched"
 
+# 影武者判断報告ack（第266波）。候補→自由意志→発話/沈黙/延期の
+# 最終判断をEdgeが確定した直後、ack outbox経由でCoreへ返す。
+# request_idは "shadow-decision:<判断ID>" で配送ackと衝突させず、
+# metadataには kind / decision / reason_code / event_at /
+# detected_at / guard_passed だけを運ぶ（本文・宛先・回答者は
+# 含めない）。記録するか否かはCore側の単一設定
+# （core.shadow_probe.enabled、既定false、対象tenantのみ）が決め、
+# 無効時はCoreが受け付けて捨てる。Edge側に第二の切替は置かない
+# （投入・照合・判断で有効化が食い違うと集計が黙って欠けるため）。
+SHADOW_DECISION_ACK_STATUS = "shadow_decision"
+
+# ops_shadow_decisions.kind の語彙（列挙で強制する正本）。
+# candidate.kind（mention/reply/message/voice_transcript）と
+# 定期生成kind（summary/long_note/persona_post）、将来の起動種別
+# （keyword/schedule/event/reaction_*）と確認質問probeだけを許す。
+# 未知kindは記録時点で拒否し、起動条件集計へ推定で振り分けない。
+SHADOW_DECISION_KINDS = (
+    "mention", "keyword", "schedule", "summary", "long_note",
+    "persona_post", "reply", "message", "voice_transcript",
+    "event", "reaction_add", "reaction_remove", "probe",
+)
+
+# 沈黙・延期・拒否の理由コード語彙（列挙で強制する正本）。
+# 出所は自由意志・沈黙一次判定・guard・配送等の機械判定だけ
+# であり、自由文は受け付けない。
+# 空文字は「理由なし」（発話の通常完了等）として別に許す。
+SHADOW_REASON_CODES = (
+    # 自由意志・沈黙一次判定
+    "addressed", "autonomous_drive", "internal_judgment",
+    "scheduled_generation", "mechanical_classify",
+    "no_reason_to_speak", "low_importance", "low_confidence",
+    "weak_drive", "low_energy", "bot_author", "high_importance",
+    "needs_judgment", "quiet_hours", "quiet",
+    # guard・同意・安全系
+    "frequency_limit", "consecutive_limit", "kill_switch",
+    "channel_not_allowed", "consent_missing", "permission_missing",
+    "unknown_action", "missing_idempotency_key", "expired",
+    "text_length", "core_bad_signature", "bad_signature",
+    # 生成・上限・基盤
+    "output_validation_failed", "free_tier_exhausted",
+    "llm_unavailable", "quota_exceeded", "authentication_failed",
+    "contract_inactive", "emergency_stopped",
+    "context_budget_exceeded", "pinned_facts_budget_exceeded",
+    "gateway_rejected", "core_unavailable", "pending",
+    "pending_dead_letter", "queue_full", "duplicate_request",
+    "already_delivered", "delivery_failed",
+    "activity_state_save_failed", "no_candidate", "no_context",
+    "silence_no_post",
+    "retry_cooldown",
+)
+
 
 def probe_id_for_candidate(candidate_id: int) -> str:
     """確認質問候補のprobe_id。投入（提示要求）と照合（確定）で共通。"""
@@ -216,6 +267,11 @@ class WireInstruction:
     idempotency_key: str = ""
     delivery_action: str = "silence"
     reply_to: str | None = None
+    # 判断理由コード（SHADOW_REASON_CODESの語彙、計測専用）。
+    # 署名対象には含めず、Edgeは配送可否の判定に使わない。
+    # 自由意志・沈黙一次判定の理由をEdge側の最終判断記録へ
+    # 引き継ぐためだけの欄であり、本文は含まない。
+    decision_reason: str = ""
 
     def payload(self) -> dict:
         """署名対象の共通正規化表現。Edge側と同一である。"""
@@ -242,6 +298,8 @@ __all__ = [
     "PinnedFactsBudgetExceededError", "PinnedRegistrationBudgetExceededError",
     "OutputValidationError", "QuotaExceededError",
     "PROBE_MATCHED_ACK_STATUS", "probe_id_for_candidate",
+    "SHADOW_DECISION_ACK_STATUS", "SHADOW_DECISION_KINDS",
+    "SHADOW_REASON_CODES",
     "confirmation_prompt", "is_confirmation_prompt",
     "Signals", "WireInstruction",
 ]
