@@ -10,6 +10,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # shared/signing.py が直接importする本番経路の依存だけを入れる。
+      # 未導入でも純Pythonへ落ちて通る設計は維持するが、CIで導入しないと
+      # 本番経路（PyNaCl/libsodium）が一度も実行されず、宣言だけが残る。
+      # 版範囲は requirements.txt の宣言と一致させる。
+      - name: Install test dependencies
+        run: python3 -m pip install "PyNaCl>=1.5,<2"
       - name: Run all checks
         run: python3 -m checks.run_all
       - name: Secret scan
