@@ -14,26 +14,30 @@ Coreが秘密鍵（32バイトseed）で署名し、Edgeは公開鍵（32バイ�
 Edge配布物に入るのはこの検証コードと公開鍵だけであり、秘密鍵の
 実値は配布物・repo・CIのいずれにも入れない（checks配布物検査で担保）。
 
-差し替え境界（本番移行の前提）:
+差し替え境界:
 - 暗号演算そのものは Ed25519Backend の内側だけに置く。鍵形式の検証、
   署名対象の正規化、小位数点・非正規Sの厳格判定、旧形式の拒否は
   契約層（このモジュールの公開関数）が持ち、バックエンドを替えても
   判定は変わらない。
-- 現在の ACTIVE_BACKEND は純Python実装である。本番では実績ある
-  ライブラリ（cryptography / PyNaCl / libsodium等）を Ed25519Backend
-  として実装し、ACTIVE_BACKEND の差し替え1か所で移行する。鍵形式
-  （32バイトseed／32バイト公開鍵）と署名形式（ed25519:<128hex>）は
-  変えないため、既存鍵と既存署名はそのまま使える。手順は
-  deploy/docs/KEY_MANAGEMENT.md の差し替え手順に従い、移行前に
-  check_backend_compatibility() とRFC 8032テストベクタを通すこと。
+- 現在の ACTIVE_BACKEND は PyNaCl（libsodium）実装である
+  （2026-12-17差し替え。使い捨て鍵で check_backend_compatibility()
+  全項目とRFC 8032テストベクタを通し、公開鍵導出・署名が純Python
+  実装と完全一致し、既存署名を検証できることを確認済み）。
+  PyNaClが入っていない環境では純Python実装へ落ちるが、それは
+  導入漏れの可視化用であり、本番の正規経路ではない。導入手順は
+  deploy/docs/INSTALL.md、鍵管理は deploy/docs/KEY_MANAGEMENT.md。
+- 鍵形式（32バイトseed／32バイト公開鍵）と署名形式
+  （ed25519:<128hex>）は差し替え前後で同じであり、既存鍵と
+  既存署名はそのまま使える。ロールバックは ACTIVE_BACKEND を
+  純Python実装へ戻すだけで、鍵操作は要らない。
 
 実装上の限界（重要）:
-- Python標準ライブラリにはEd25519が無いため、純Pythonバックエンドは
+- 純Pythonバックエンド（フォールバック／ロールバック用）は
   RFC 8032の定義に沿って拡張座標のtwisted Edwards演算で実装し、
-  RFC 8032テストベクタで検証している。
-- 純Pythonの多倍長整数演算と分岐は定数時間ではない。秘密鍵を使う
-  署名処理にはタイミング等のサイドチャネル耐性が無く、性能も
-  ネイティブ実装に劣る。
+  RFC 8032テストベクタで検証しているが、多倍長整数演算と分岐は
+  定数時間ではない。秘密鍵を使う署名処理にはタイミング等の
+  サイドチャネル耐性が無く、性能もネイティブ実装に劣る。
+  本番ではPyNaCl導入を必須とし、純Python経路で運用しない。
 - 検証は小位数点の公開鍵・Rと非正規Sを拒否する厳格側の判定であり、
   ZIP 215の緩い受理とは異なる。Coreが生成する署名はどちらでも通る。
   この厳格判定は契約層でバックエンド呼び出し前に行うため、緩い受理を
@@ -319,8 +323,60 @@ class PurePythonEd25519Backend:
         return _points_equal(left, right)
 
 
-# 現在有効なバックエンド。本番差し替えはここ1か所を替える。
-ACTIVE_BACKEND: Ed25519Backend = PurePythonEd25519Backend()
+class PyNaClEd25519Backend:
+    """PyNaCl（libsodium）によるEd25519演算。現在の本番経路。
+
+    libsodiumの定数時間実装を使う。鍵形式の変換はこのアダプタの
+    内側で閉じ、入力は契約層で正規化済みの32バイトseed／
+    32バイト公開鍵／64バイト署名だけである。秘密鍵の実値は
+    保持せず、呼び出しごとにSigningKeyへ渡して捨てる。
+    """
+
+    name = "pynacl-libsodium"
+
+    def __init__(self) -> None:
+        # import失敗は導入漏れとして呼び出し側へ見せる。
+        # ACTIVE_BACKEND選択時のみ純Pythonへ落とす。
+        import nacl.exceptions
+        import nacl.signing
+
+        self._signing = nacl.signing
+        self._exceptions = nacl.exceptions
+        import nacl
+
+        self.version = nacl.__version__
+
+    def derive_public_key(self, seed: bytes) -> bytes:
+        return bytes(self._signing.SigningKey(seed).verify_key)
+
+    def sign(self, message: bytes, seed: bytes) -> bytes:
+        return self._signing.SigningKey(seed).sign(message).signature
+
+    def verify(self, message: bytes, signature: bytes,
+               public_key: bytes) -> bool:
+        try:
+            self._signing.VerifyKey(public_key).verify(
+                message, signature)
+            return True
+        except (self._exceptions.CryptoError, ValueError):
+            return False
+
+
+def _select_active_backend() -> Ed25519Backend:
+    """PyNaClがあればそれを、無ければ純Python実装を有効化する。
+
+    純Pythonへの落下は導入漏れでも検証・署名が止まらないための
+    安全側の退避であり、本番の正規経路ではない。どちらが有効かは
+    ACTIVE_BACKEND.name で機械的に確認できる。
+    """
+    try:
+        return PyNaClEd25519Backend()
+    except ImportError:
+        return PurePythonEd25519Backend()
+
+
+# 現在有効なバックエンド。差し替え・ロールバックはここ1か所を替える。
+ACTIVE_BACKEND: Ed25519Backend = _select_active_backend()
 
 
 def _resolve_backend(

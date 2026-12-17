@@ -13,14 +13,17 @@ from .freeze import (
 )
 from .harness import Criteria, Generation, MockGenerator, Scenario, evaluate, load_scenarios
 from .observation import BackoffQueue, HeartbeatMonitor, KillSwitch, daily_report, run_preflight
+from .runner import BudgetRunResult, run_evaluation_with_budget
 
 __all__ = [
     "BackoffQueue", "BlindCandidate", "BlindItem", "BlindJudgment", "BlindReport",
+    "BudgetRunResult",
     "CostReport", "Criteria", "EvaluationRunRecord", "FreezeManifest",
     "FreezeVerification", "Generation", "HeartbeatMonitor", "KillSwitch",
     "MockGenerator", "ModelPrice", "Scenario", "UsageRecord", "aggregate_blind",
     "build_blind_items", "daily_report", "evaluate", "freeze_evaluation",
     "load_judgments", "load_scenarios", "make_run_record", "measure_cost",
-    "run_preflight", "save_judgments", "usage_records_from_generations",
+    "run_evaluation_with_budget", "run_preflight", "save_judgments",
+    "usage_records_from_generations",
     "verify_frozen",
 ]

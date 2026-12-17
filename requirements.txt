@@ -1,0 +1,2 @@
+# 署名検証・署名の本番経路（libsodium、Apache-2.0）。未導入時は純Pythonへ落ちるが本番では必須。
+PyNaCl>=1.5,<2

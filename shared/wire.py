@@ -53,6 +53,115 @@ class ContextBudgetExceededError(GatewayError):
     pass
 
 
+# 固定事実（pinned facts）の分類。安全・禁止・約束・確定予約のように
+# 鮮度階層の古さや文脈圧縮で落としてはならない事実だけを登録する。
+# 分類の正本はこの配線契約であり、Edge（登録・抽出）とCore（圧縮・
+# packet組立）の双方がここを参照する。
+PINNED_FACT_CATEGORIES = ("safety", "prohibition", "promise", "reservation")
+
+
+class PinnedFactsBudgetExceededError(ContextBudgetExceededError):
+    """固定事実が文脈予算に収まらない。落として生成せず閉じるための例外。
+
+    固定事実を切り捨て・脱落させて生成すると、アレルギー等の安全事実が
+    無いまま通常運転の回答が出る実害方向の誤りになる。収まらない場合は
+    生成自体を止め、運用側が固定事実を整理（統合・解除）してから再開する。
+    数値メタデータ（件数・必要トークン・予算）だけを持ち、本文は持たない。
+    運用通知はこのメタデータから機械生成する。
+    """
+
+    def __init__(self, message: str = "", *, pinned_lines: int = 0,
+                 mandatory_tokens: int = 0,
+                 budget_tokens: int = 0) -> None:
+        super().__init__(message)
+        self.pinned_lines = int(pinned_lines)
+        self.mandatory_tokens = int(mandatory_tokens)
+        self.budget_tokens = int(budget_tokens)
+
+    def alert_metadata(self) -> dict:
+        """運用通知用のメタデータ。本文・識別子を含まない。"""
+        return {"resource": "pinned_facts",
+                "count": self.pinned_lines,
+                "mandatory_tokens": self.mandatory_tokens,
+                "budget_tokens": self.budget_tokens}
+
+
+class PinnedRegistrationBudgetExceededError(ValueError):
+    """固定事実の登録上限（件数・文字数）超過。登録拒否で閉じる。
+
+    既存の固定事実を追い出して空けることはしない。数値メタデータ
+    だけを持ち、運用通知はここから機械生成する。ValueError の
+    サブクラスであり、従来の登録拒否ハンドラがそのまま閉じる。
+    """
+
+    def __init__(self, message: str = "", *, count: int = 0,
+                 limit: int = 0, resource: str = "pinned_facts") -> None:
+        super().__init__(message)
+        self.count = int(count)
+        self.limit = int(limit)
+        self.resource = resource
+
+    def alert_metadata(self) -> dict:
+        return {"resource": self.resource, "count": self.count,
+                "mandatory_tokens": self.count,
+                "budget_tokens": self.limit}
+
+
+# 固定事実の確認質問テンプレート。Edgeが機械生成し、ゲートウェイは
+# この定型に一致する文面だけへ機械署名する（自由文の署名代行をしない）。
+# 引用部は候補本文の写しであり、改行と引用括弧は生成時に除去する。
+_CONFIRM_PIN_PREFIX = "次の内容を常時有効な固定事実（"
+_CONFIRM_PIN_MIDDLE = "）として登録してよいですか。「"
+_CONFIRM_PIN_SUFFIX = "」よければ「登録してよい」と返信してください。"
+_CONFIRM_UNPIN_PREFIX = "登録済みの固定事実（"
+_CONFIRM_UNPIN_MIDDLE = "）はもう有効ではありませんか。「"
+_CONFIRM_UNPIN_SUFFIX = ("」として解除してよい場合は"
+                         "「解除してよい」と返信してください。")
+MAX_CONFIRMATION_QUOTE_CHARS = 500
+
+
+def _confirmation_quote(text: str) -> str:
+    quote = " ".join(str(text).split())
+    quote = quote.replace("「", "").replace("」", "").strip()
+    return quote[:MAX_CONFIRMATION_QUOTE_CHARS]
+
+
+def confirmation_prompt(category: str, text: str,
+                        kind: str = "pin") -> str:
+    """確認質問の定型文（機械生成。LLMに文面を考えさせない）。"""
+    if category not in PINNED_FACT_CATEGORIES:
+        raise ValueError(f"unknown pinned fact category: {category!r}")
+    quote = _confirmation_quote(text)
+    if not quote:
+        raise ValueError("confirmation prompt needs quoted text")
+    if kind == "unpin":
+        return (_CONFIRM_UNPIN_PREFIX + category + _CONFIRM_UNPIN_MIDDLE
+                + quote + _CONFIRM_UNPIN_SUFFIX)
+    if kind != "pin":
+        raise ValueError(f"unknown confirmation kind: {kind!r}")
+    return (_CONFIRM_PIN_PREFIX + category + _CONFIRM_PIN_MIDDLE
+            + quote + _CONFIRM_PIN_SUFFIX)
+
+
+def is_confirmation_prompt(text: str) -> bool:
+    """定型確認質問かどうかを機械判定する。自由文はFalse。"""
+    if not isinstance(text, str) or "\n" in text:
+        return False
+    for prefix, middle, suffix in (
+            (_CONFIRM_PIN_PREFIX, _CONFIRM_PIN_MIDDLE, _CONFIRM_PIN_SUFFIX),
+            (_CONFIRM_UNPIN_PREFIX, _CONFIRM_UNPIN_MIDDLE,
+             _CONFIRM_UNPIN_SUFFIX)):
+        if not (text.startswith(prefix) and text.endswith(suffix)):
+            continue
+        rest = text[len(prefix):-len(suffix)]
+        category, sep, quote = rest.partition(middle)
+        if not sep or category not in PINNED_FACT_CATEGORIES:
+            return False
+        return (0 < len(quote) <= MAX_CONFIRMATION_QUOTE_CHARS
+                and "「" not in quote and "」" not in quote)
+    return False
+
+
 class OutputValidationError(GatewayError):
     pass
 
@@ -112,6 +221,10 @@ class WireInstruction:
 __all__ = [
     "Action", "AuthenticationError", "ContextBudgetExceededError",
     "ContractInactiveError", "EmergencyStopError", "GatewayError",
-    "GenerationKind", "OutputValidationError", "QuotaExceededError",
+    "GenerationKind",
+    "MAX_CONFIRMATION_QUOTE_CHARS", "PINNED_FACT_CATEGORIES",
+    "PinnedFactsBudgetExceededError", "PinnedRegistrationBudgetExceededError",
+    "OutputValidationError", "QuotaExceededError",
+    "confirmation_prompt", "is_confirmation_prompt",
     "Signals", "WireInstruction",
 ]

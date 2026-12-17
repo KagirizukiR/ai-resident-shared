@@ -23,6 +23,8 @@ python3 -c "import shared.signing, shared.storage, shared.config, shared.wire"
 (cd eval && python3 demo.py)
 ```
 
+署名の本番経路はPyNaCl（libsodium、`requirements.txt`）。未導入時は純Python実装へ落ちるが本番では導入必須。
+
 合成シナリオは合成データのみ。実モデル評価はAPI費用がかかるためCIではモックのみ。
 
 ## ライセンス
