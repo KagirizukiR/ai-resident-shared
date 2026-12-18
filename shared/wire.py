@@ -259,10 +259,20 @@ EDGE_ESCALATION_KINDS = (
     "rest_polling_rate_limited",
     "rest_polling_auth_failed",
     "rest_polling_degraded",
+    # 更新manual_required通知接続（第319波）。監督入口がどちらでも
+    # ない状態で終了し続ける事象と、保持整理の注意通知。発生・
+    # 回復は active / resolved、保持整理は info 状態で運ぶ。
+    # metadataには状態区分・版（from/to）・時刻・診断参照hash
+    # だけを追加で運んでよい（本文・秘密値・実施者・理由自由文は
+    # 運ばない）。記録可否は従来どおりCore側設定が決める。
+    "update_manual_required",
+    "update_snapshot_cleanup",
 )
 
-# 状態遷移の語彙。active=発生・継続開始、resolved=復帰・解消。
-EDGE_ESCALATION_STATES = ("active", "resolved")
+# 状態遷移の語彙。active=発生・継続開始、resolved=復帰・解消、
+# info=追跡しない注意事象（保持整理など。escalation台帳へ入れず
+# 注意通知としてだけ配送する。第319波）。
+EDGE_ESCALATION_STATES = ("active", "resolved", "info")
 
 # kindごとの理由コード語彙（列挙で強制する正本）。active報告は
 # kindに対応する理由だけを許し、resolved報告は "recovered" だけを
@@ -289,6 +299,11 @@ EDGE_ESCALATION_REASON_CODES = {
     # 上限超も取得失敗も無い周期で解消する。
     "rest_polling_degraded": (
         "detection_delay_over_limit", "fetch_unavailable"),
+    # manual_required発生（第319波）。詳細区分（どちらでもない
+    # ファイル・スナップショット破損等）は診断参照hashの先で
+    # 確認し、通知へは状態区分だけを運ぶ。
+    "update_manual_required": ("manual_required",),
+    "update_snapshot_cleanup": ("snapshot_cleanup",),
 }
 EDGE_ESCALATION_RESOLVED_REASON = "recovered"
 
