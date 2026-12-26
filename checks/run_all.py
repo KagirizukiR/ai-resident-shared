@@ -39,7 +39,7 @@ def build_steps(root: Path = ROOT) -> list[tuple[str, list[str], Path]]:
         ("egress-scan", [py, "-m", "checks.egress_scan"], root),
         ("import-check", [py, "-c",
                           "import shared.signing, shared.storage, "
-                          "shared.config, shared.wire"], root),
+                          "shared.config, shared.wire, shared.channel"], root),
         ("eval-tests", [py, "-m", "unittest", "discover", "-s", "tests"],
          root / "eval"),
         ("eval-demo", [py, "demo.py"], root / "eval"),

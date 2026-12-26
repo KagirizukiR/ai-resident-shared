@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 
 from checks import egress_scan, run_all
+from shared.channel import (CHANNEL_PURPOSES, ChannelPurposeError,
+                            channel_purposes, validate_channel_purpose)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -33,6 +35,26 @@ class EgressScanTests(unittest.TestCase):
     def test_allowlist_entries_have_reasons(self):
         for path, (_roots, reason) in egress_scan.ALLOWLIST.items():
             self.assertTrue(reason.strip(), path)
+
+
+class ChannelPurposeTests(unittest.TestCase):
+    def test_valid_purposes(self):
+        for purpose in CHANNEL_PURPOSES:
+            self.assertEqual(
+                validate_channel_purpose({"purpose": purpose}), purpose)
+        self.assertEqual(
+            channel_purposes([{"channel_id": "c1", "purpose": "fan_chat"},
+                              {"channel_id": "c2", "purpose": "voice_chat"}]),
+            {"c1": "fan_chat", "c2": "voice_chat"})
+
+    def test_missing_unknown_and_duplicate_rejected(self):
+        for channels in ([{"channel_id": "c1"}],
+                         [{"channel_id": "c1", "purpose": "nope"}],
+                         [{"channel_id": "c1", "purpose": "general"},
+                          {"channel_id": "c1", "purpose": "general"}],
+                         [], [{"purpose": "general"}]):
+            with self.assertRaises(ChannelPurposeError):
+                channel_purposes(channels)
 
 
 class RunAllTests(unittest.TestCase):
